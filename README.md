@@ -1,6 +1,6 @@
-# Blog Post Workflow
+# RSS to README
 
-[![CI](https://github.com/muzhawir/blog-post-workflow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/muzhawir/blog-post-workflow/actions/workflows/ci.yml)
+[![CI](https://github.com/muzhawir/rss-to-readme/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/muzhawir/rss-to-readme/actions/workflows/ci.yml)
 
 An Elixir implementation of [blog-post-workflow](https://github.com/gautamkrishnar/blog-post-workflow): a GitHub Action that fetches your latest RSS/Atom posts and writes them into a marked section of one or more README files.
 
@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: muzhawir/blog-post-workflow@v1.0.0
+      - uses: muzhawir/rss-to-readme@v1.0.0
         with:
           feed_list: "https://example.com/feed.xml,https://dev.to/feed/username"
           feed_names: "Blog,Dev.to"

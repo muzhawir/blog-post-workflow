@@ -1,6 +1,6 @@
 # Development
 
-This guide covers running and developing Blog Post Workflow outside GitHub Actions. Run all commands from the repository root.
+This guide covers running and developing RSS to README outside GitHub Actions. Run all commands from the repository root.
 
 [Back to README](README.md)
 

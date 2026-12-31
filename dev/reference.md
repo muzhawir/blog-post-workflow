@@ -1,6 +1,6 @@
 # Behavior Reference
 
-Blog Post Workflow is an Elixir implementation of [gautamkrishnar/blog-post-workflow](https://github.com/gautamkrishnar/blog-post-workflow). It fetches posts from RSS/Atom feeds and writes them into a marked section of one or more README files.
+RSS to README is an Elixir implementation of [gautamkrishnar/blog-post-workflow](https://github.com/gautamkrishnar/blog-post-workflow). It fetches posts from RSS/Atom feeds and writes them into a marked section of one or more README files.
 
 This document describes the implemented behavior of the action, CLI, and output formats. It is a reference for the current implementation, not a roadmap.
 
