@@ -1,6 +1,6 @@
-name: 'Blog Post Workflow'
+name: 'RSS to README'
 author: 'Muzhawir Amri'
-description: 'Show your latest blog posts on your GitHub profile or project README'
+description: 'Keep your GitHub README updated with your latest RSS and Atom posts'
 
 inputs:
   gh_token:
