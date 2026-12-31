@@ -354,7 +354,8 @@ Semua perintah git dijalankan lewat `System.cmd` dengan path relatif terhadap di
 
 - Pull: `git config pull.rebase true` lalu `git pull`. Hanya saat di Actions atau `--commit`.
 - Commit: `git -c user.name=... -c user.email=... commit -m <commit_message>` atas path README yang dikonfigurasi.
-- Push: token dikirim lewat environment `GIT_CONFIG_COUNT/KEY_0/VALUE_0` sebagai header `Authorization: Basic base64("x-access-token:" + token)`, bukan dengan menempel token di URL remote. Remote tetap `origin`. Fallback kalau `gh_token` kosong: tetap `git push origin` memakai kredensial checkout yang ada.
+- Push: token dikirim lewat environment `GIT_CONFIG_COUNT/KEY_0/VALUE_0` sebagai header `Authorization: Basic base64("x-access-token:" + token)`, bukan dengan menempel token di URL remote. Remote tetap `origin`. Fallback kalau `gh_token` kosong: tetap `git push` memakai kredensial checkout yang ada.
+- Kalau `actions/checkout` sudah menyimpan header Authorization lokal (default `persist-credentials: true`) dengan token yang sama, header itu dipakai apa adanya; kalau tokennya berbeda, header lokal dilepas sementara selama push lalu dikembalikan. Ini mencegah dua header Authorization yang ditolak GitHub dengan 400 `Duplicate header: "Authorization"`.
 - Push gagal dengan 403/permission denied → log menyebut `permissions: contents: write`, lalu exit 1.
 - Keepalive: baca waktu commit terakhir (`git log -1 --format=%ct`). Kalau tidak ada commit atau umurnya ≤ 50 hari, tidak ada yang dilakukan. Kalau > 50 hari, buat empty commit (`git commit --allow-empty -m <dummy_commit_message>`) dengan identitas komitter lalu push. Keepalive tetap jalan saat `skip_commit=true`, sama seperti upstream; matikan lewat `enable_keepalive=false`.
 

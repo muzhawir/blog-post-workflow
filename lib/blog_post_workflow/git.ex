@@ -39,14 +39,27 @@ defmodule BlogPostWorkflow.Git do
   end
 
   @doc """
-  Pushes the current branch. The token is sent as an HTTP header through
-  environment variables, never written to `.git/config` or the log.
+  Pushes the current branch.
+
+  The token is sent as an HTTP header through environment variables, never
+  written to `.git/config` or the log. When `actions/checkout` persisted an
+  Authorization header with the same token, that header is used as-is; when it
+  differs, the local header is removed for the push and restored afterwards.
+  Sending two Authorization headers makes GitHub reject the request.
   """
   @spec push(String.t(), String.t() | nil) :: :ok | {:error, String.t()}
   def push(workspace, token) when is_binary(workspace) do
-    env = auth_env(token)
+    local_headers = local_auth_headers(workspace)
 
-    case run(["push"], workspace, env) do
+    result =
+      cond do
+        token in [nil, ""] -> run_push(workspace, nil)
+        local_headers == [] -> run_push(workspace, token)
+        auth_matches?(local_headers, token) -> run_push(workspace, nil)
+        true -> push_with_override(workspace, token, local_headers)
+      end
+
+    case result do
       {:ok, _output} -> :ok
       {:error, message} -> {:error, push_error_message(message)}
     end
@@ -129,6 +142,85 @@ defmodule BlogPostWorkflow.Git do
   end
 
   defp auth_env(_token), do: []
+
+  defp run_push(workspace, token) do
+    env = if is_binary(token), do: auth_env(token), else: []
+    run(["push"], workspace, env)
+  end
+
+  defp local_auth_headers(workspace) do
+    args = ["config", "--local", "--get-regexp", "^http\\..*\\.extraheader$"]
+
+    case System.cmd("git", args, cd: workspace, stderr_to_stdout: true) do
+      {output, 0} -> parse_local_headers(output)
+      _other -> []
+    end
+  end
+
+  defp parse_local_headers(output) do
+    output
+    |> String.split("\n", trim: true)
+    |> Enum.flat_map(&parse_header_line/1)
+  end
+
+  defp parse_header_line(line) do
+    case String.split(line, " ", parts: 2) do
+      [key, value] -> [{key, value}]
+      _ -> []
+    end
+  end
+
+  defp auth_matches?([{_key, value}], token) when is_binary(value) and is_binary(token) do
+    expected = Base.encode64("x-access-token:" <> token)
+
+    case Regex.run(~r/^\s*authorization:\s*basic\s+(\S+)\s*$/i, value) do
+      [_, encoded] -> encoded == expected
+      _ -> false
+    end
+  end
+
+  defp auth_matches?(_headers, _token), do: false
+
+  defp push_with_override(workspace, token, headers) do
+    case unset_local_headers(workspace, headers) do
+      :ok ->
+        push_result = run_push(workspace, token)
+        restore_result = restore_local_headers(workspace, headers)
+        combine_results(push_result, restore_result)
+
+      {:error, _message} = error ->
+        error
+    end
+  end
+
+  defp combine_results({:ok, _output}, :ok), do: {:ok, ""}
+  defp combine_results({:error, message}, _restore), do: {:error, message}
+  defp combine_results({:ok, _output}, {:error, message}), do: {:error, message}
+
+  defp unset_local_headers(workspace, headers) do
+    Enum.reduce_while(headers, :ok, fn {key, _value}, :ok ->
+      case run_config(["config", "--local", "--unset-all", key], workspace) do
+        :ok -> {:cont, :ok}
+        {:error, _message} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp restore_local_headers(workspace, headers) do
+    Enum.reduce_while(headers, :ok, fn {key, value}, :ok ->
+      case run_config(["config", "--local", "--add", key, value], workspace) do
+        :ok -> {:cont, :ok}
+        {:error, _message} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp run_config(args, workspace) do
+    case System.cmd("git", args, cd: workspace, stderr_to_stdout: true) do
+      {_output, 0} -> :ok
+      {_output, code} -> {:error, "git config failed (exit #{code})"}
+    end
+  end
 
   defp run_ok(args, workspace) do
     case run(args, workspace) do

@@ -35,7 +35,7 @@ README:
 <!-- BLOG-POST-LIST:END -->
 ```
 
-The repository must be published and tagged `v1` before the `uses:` line works. Inputs and behavior match the original action except for the differences listed in the spec.
+The repository must be published and tagged `v1` before the `uses:` line works. Inputs and behavior match the original action except for the differences listed in the spec. The action works with the default `actions/checkout` (persisted credentials) as well as `persist-credentials: false`.
 
 ## Design
 
