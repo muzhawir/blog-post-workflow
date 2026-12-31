@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: <owner>/blog-post-workflow@v1
+      - uses: muzhawir/blog-post-workflow@v1.0.0
         with:
           feed_list: "https://example.com/feed.xml,https://dev.to/feed/username"
           feed_names: "Blog,Dev.to"
@@ -35,7 +35,7 @@ README:
 <!-- BLOG-POST-LIST:END -->
 ```
 
-The repository must be published and tagged `v1` before the `uses:` line works. Inputs and behavior match the original action except for the differences listed in the spec. The action works with the default `actions/checkout` (persisted credentials) as well as `persist-credentials: false`.
+The action is published as `muzhawir/blog-post-workflow` with tag `v1.0.0`. The repository is private for now, so public repositories (including the profile README) cannot use it until it is made public. Inputs and behavior match the original action except for the differences listed in the spec. The action works with the default `actions/checkout` (persisted credentials) as well as `persist-credentials: false`.
 
 ## Design
 

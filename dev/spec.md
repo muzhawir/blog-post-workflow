@@ -1,7 +1,7 @@
 # Blog Post Workflow
 
 > [!NOTE]
-> Dokumen ini adalah spesifikasi perilaku yang sudah diimplementasikan di `lib/` dan diuji di `test/`. Yang belum dilakukan hanya menerbitkan repo GitHub, membuat tag `v1`, dan menguji action di repo demo.
+> Dokumen ini adalah spesifikasi perilaku yang sudah diimplementasikan di `lib/` dan diuji di `test/`. Repo `muzhawir/blog-post-workflow` sudah dibuat (private) dengan tag `v1.0.0`. Yang belum dilakukan: menjadikan repo public, branch protection, dan uji action di repo demo.
 
 ## Apa yang dibangun
 
@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: <owner>/blog-post-workflow@v1
+      - uses: muzhawir/blog-post-workflow@v1.0.0
         with:
           feed_list: "https://example.com/feed.xml,https://dev.to/feed/username"
           feed_names: "Blog,Dev.to"
@@ -74,7 +74,7 @@ Repo ini sendiri adalah action. File `action.yml` di root memakai model *composi
 2. Build escript di `$GITHUB_ACTION_PATH`: `MIX_ENV=prod mix deps.get --only prod && MIX_ENV=prod mix escript.build`.
 3. Jalankan `blog_post_workflow` dengan environment `INPUTS_JSON` berisi `${{ toJSON(inputs) }}`, ditambah environment bawaan GitHub (`GITHUB_ACTIONS`, `GITHUB_REPOSITORY`, `GITHUB_OUTPUT`, dan workspace).
 
-Konsumen memakainya seperti action lain: `uses: <owner>/blog-post-workflow@v1` lalu isi `with:`. Workflow konsumen tetap yang mengatur jadwal (`schedule`), `workflow_dispatch`, dan `permissions: contents: write`. Action tidak bisa dan tidak perlu mendaftarkan dirinya ke workflow konsumen.
+Konsumen memakainya seperti action lain: `uses: muzhawir/blog-post-workflow@v1.0.0` lalu isi `with:`. Workflow konsumen tetap yang mengatur jadwal (`schedule`), `workflow_dispatch`, dan `permissions: contents: write`. Action tidak bisa dan tidak perlu mendaftarkan dirinya ke workflow konsumen.
 
 Konsekuensinya setiap run memasang Elixir lalu build escript, kira-kira 30-60 detik. Untuk job terjadwal harian itu wajar. Kalau nanti terlalu lambat, image Docker di GHCR bisa menggantikannya tanpa mengubah kode pipeline (lihat [Yang masih perlu diputuskan](#yang-masih-perlu-diputuskan)).
 
@@ -418,7 +418,7 @@ Dependensi runtime: `req` (HTTP), `saxy` (XML), `jason` (JSON untuk input/output
 4. **Selesai**: Filter, transform, sort/select, Template, DateFormat.
 5. **Selesai**: Readme, mode `output_only`.
 6. **Selesai**: Git pull/commit/push + keepalive.
-7. **Selesai di repo**: `action.yml` composite + build escript. **Belum**: repo GitHub dibuat, tag `v1` dibuat, action diuji di repo demo lewat `workflow_dispatch` dan `schedule`, dan output `results` dibaca `jq` di sana.
+7. **Selesai**: `action.yml` composite + build escript; repo GitHub `muzhawir/blog-post-workflow` dibuat private, `main` di-push, tag `v1.0.0` dibuat, dan CI sukses di runner GitHub. **Belum**: repo dijadikan public, branch protection, action diuji di repo demo lewat `workflow_dispatch` dan `schedule`, dan output `results` dibaca `jq` di sana.
 
 Syarat selesai versi pertama: semua input di atas berfungsi kecuali `item_exec` yang ditolak jelas; `mix compile --warnings-as-errors`, `mix format --check-formatted`, `mix credo --strict`, `mix dialyzer`, dan `mix test` hijau; action terbukti memperbarui README di repo demo dan output `results` bisa dibaca `jq`.
 
@@ -445,8 +445,8 @@ Syarat selesai versi pertama: semua input di atas berfungsi kecuali `item_exec` 
 
 - **`item_exec`**: dibuang permanen. Input yang diisi ditolak dengan pesan jelas; tidak ada eksekusi kode dari input.
 - **Kemasan action**: composite + escript. Image Docker di GHCR baru dipertimbangkan kalau overhead 30-60 detik per run mengganggu; pipeline tidak terpengaruh.
-- **Repo**: direncanakan publik sebagai `muzhawir/blog-post-workflow`. Pembuatan repo, push, branch protection, dan tag `v1` belum dilakukan.
+- **Repo**: sudah dibuat sebagai `muzhawir/blog-post-workflow` dan masih private atas permintaan pemilik. Branch protection dan uji di repo demo menunggu repo dijadikan public.
 - **Keepalive**: tetap jalan saat `skip_commit=true`, sama seperti upstream; matikan lewat `enable_keepalive=false`.
 - **Format tanggal**: hanya token `dateformat` dengan waktu UTC; named mask dan zona lain tidak didukung.
 - **Feed non-UTF-8**: hanya UTF-8, US-ASCII, dan ISO-8859-1/latin1; charset lain (termasuk windows-1252) membuat feed gagal dengan pesan jelas.
-- **Rilis**: tag `v1` mengambang dan tag `v1.x.y` untuk versi tetap, dibuat manual saat rilis; belum ada workflow rilis otomatis.
+- **Rilis**: satu versi saja, tag `v1.0.0` (tanpa tag mengambang `v1`). Versi berikutnya memakai tag tetap seperti `v1.0.1` atau `v1.1.0`, dibuat manual saat rilis; belum ada workflow rilis otomatis.
