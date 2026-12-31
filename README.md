@@ -154,10 +154,6 @@ The marker start and end comments are missing or the marker name does not match.
 
 Confirm that the workflow job has `permissions: contents: write`. For repositories using custom tokens or protected branches, verify that `gh_token` has permission to push. The action uses the token as an HTTP Authorization header and does not write it into `.git/config`.
 
-### The action cannot be used from my public repository
-
-The action repository is currently private. It must be made public before public repositories can use `uses: muzhawir/blog-post-workflow@v1.0.0`.
-
 ### Local run does not commit or push
 
 Local runs disable git operations by default. Pass `--commit` (and make sure the workspace has a remote and credentials) or run with `GITHUB_ACTIONS=true` to enable git pull/commit/push.
