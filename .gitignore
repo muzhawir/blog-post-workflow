@@ -25,3 +25,6 @@ blog_post_workflow-*.tar
 
 # Escript built by "mix escript.build".
 /blog_post_workflow
+
+# arbitre local run state.
+/.arbitre/
