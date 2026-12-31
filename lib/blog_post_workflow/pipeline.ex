@@ -14,17 +14,22 @@ defmodule BlogPostWorkflow.Pipeline do
   alias BlogPostWorkflow.Template
 
   @type result :: %{exit_code: 0 | 1, results: [map()]}
+  @max_fetch_concurrency 8
+  @max_symlink_hops 40
 
   @doc """
   Runs the pipeline with parsed `options`.
 
-  `deps` can override `:env`, `:now`, `:fetch`, `:sleep`, `:req_options`,
-  `:log`, `:commit`, `:workspace`, and `:tmp_dir` for tests or local runs.
+  `deps` can override `:env`, `:now`, `:fetch`, `:fetch_timeout_ms`, `:sleep`,
+  `:req_options`, `:log`, `:commit`, `:workspace`, and `:tmp_dir` for tests or
+  local runs.
   """
   @spec run(Options.t(), map()) :: result()
   def run(%Options{} = options, deps \\ %{}) when is_map(deps) do
     ctx = context(deps)
-    {fetched, feed_failed?} = fetch_all(options, ctx.fetch)
+    feed_config = Feed.config(options)
+    timeout = Map.get(deps, :fetch_timeout_ms, Feed.timeout_ms(feed_config))
+    {fetched, feed_failed?} = fetch_all(options.feed_list, feed_config, ctx.fetch, timeout)
     posts = collect_posts(fetched, options, ctx.now, ctx.log)
 
     posts =
@@ -46,7 +51,7 @@ defmodule BlogPostWorkflow.Pipeline do
 
     %{
       env: env,
-      now: Map.get(deps, :now, DateTime.utc_now()),
+      now: Map.get_lazy(deps, :now, &DateTime.utc_now/0),
       log: default_log(deps, env),
       workspace: workspace(deps, env),
       actions?: env["GITHUB_ACTIONS"] == "true",
@@ -89,36 +94,44 @@ defmodule BlogPostWorkflow.Pipeline do
     req_options = Map.get(deps, :req_options, [])
     sleep = Map.get(deps, :sleep, &Process.sleep/1)
 
-    fn url, options ->
-      Feed.fetch(url, options, req_options: req_options, sleep: sleep)
+    fn url, config ->
+      Feed.fetch(url, config, req_options: req_options, sleep: sleep)
     end
   end
 
-  defp fetch_all(options, fetch) do
-    indexed = Enum.with_index(options.feed_list)
-    max_concurrency = max(length(indexed), 1)
+  defp fetch_all(urls, feed_config, fetch, timeout) do
+    indexed = Enum.with_index(urls)
+    max_concurrency = indexed |> length() |> max(1) |> min(@max_fetch_concurrency)
+    {:ok, supervisor} = Task.Supervisor.start_link()
 
-    fetched =
-      indexed
-      |> Task.async_stream(
-        fn {url, index} ->
-          result =
-            try do
-              fetch.(url, options)
-            rescue
-              exception -> {:error, "Unexpected error: " <> Exception.message(exception)}
-            end
+    try do
+      fetched =
+        supervisor
+        |> Task.Supervisor.async_stream_nolink(
+          indexed,
+          fn {url, index} -> {url, index, fetch.(url, feed_config)} end,
+          max_concurrency: max_concurrency,
+          ordered: true,
+          timeout: timeout,
+          on_timeout: :kill_task,
+          zip_input_on_exit: true
+        )
+        |> Enum.map(fn
+          {:ok, value} ->
+            value
 
-          {url, index, result}
-        end,
-        max_concurrency: max_concurrency,
-        ordered: true,
-        timeout: :infinity
-      )
-      |> Enum.map(fn {:ok, value} -> value end)
+          {:exit, {{url, index}, :timeout}} ->
+            {url, index, {:error, "Request timed out"}}
 
-    failed? = Enum.any?(fetched, fn {_url, _index, result} -> match?({:error, _}, result) end)
-    {fetched, failed?}
+          {:exit, {{url, index}, reason}} ->
+            {url, index, {:error, "Fetch task exited: #{inspect(reason)}"}}
+        end)
+
+      failed? = Enum.any?(fetched, fn {_url, _index, result} -> match?({:error, _}, result) end)
+      {fetched, failed?}
+    after
+      Supervisor.stop(supervisor)
+    end
   end
 
   defp collect_posts(fetched, options, now, log) do
@@ -146,14 +159,14 @@ defmodule BlogPostWorkflow.Pipeline do
         process_item(raw, feed_name, options, now, accumulator)
       end)
 
-    {Enum.reverse(posts), warnings}
+    {Enum.reverse(posts), Enum.reverse(warnings)}
   end
 
   defp process_item(raw, feed_name, options, now, {posts, warnings}) do
     case Post.transform(raw, feed_name, options, now) do
-      {:ok, post, new_warnings} -> {[post | posts], warnings ++ new_warnings}
+      {:ok, post, new_warnings} -> {[post | posts], Enum.reverse(new_warnings, warnings)}
       :filtered -> {posts, warnings}
-      {:skip, warning} -> {posts, warnings ++ [warning]}
+      {:skip, warning} -> {posts, [warning | warnings]}
     end
   end
 
@@ -186,19 +199,25 @@ defmodule BlogPostWorkflow.Pipeline do
   defp maybe_dedupe(posts, %Options{remove_duplicates: true}), do: Filter.remove_duplicates(posts)
   defp maybe_dedupe(posts, %Options{}), do: posts
 
-  defp select(posts, %Options{disable_sort: false} = options) do
+  defp select(posts, %Options{sort_mode: mode, max_post_count: max_post_count})
+       when mode in [:date_asc, :date_desc] do
+    order = if mode == :date_asc, do: :asc, else: :desc
+
     posts
     |> Enum.with_index()
     |> Enum.sort(fn {post_a, index_a}, {post_b, index_b} ->
-      before?(post_a, index_a, post_b, index_b, options.sort_order)
+      before?(post_a, index_a, post_b, index_b, order)
     end)
     |> Enum.map(fn {post, _index} -> post end)
-    |> Enum.take(options.max_post_count)
+    |> Enum.take(max_post_count)
   end
 
-  defp select(posts, %Options{} = options) do
-    posts = if options.reverse_order, do: Enum.reverse(posts), else: posts
-    Enum.take(posts, options.max_post_count)
+  defp select(posts, %Options{sort_mode: :input_reversed, max_post_count: max_post_count}) do
+    posts |> Enum.reverse() |> Enum.take(max_post_count)
+  end
+
+  defp select(posts, %Options{sort_mode: :input, max_post_count: max_post_count}) do
+    Enum.take(posts, max_post_count)
   end
 
   defp before?(%Post{date: nil}, index_a, %Post{date: nil}, index_b, _order),
@@ -217,7 +236,7 @@ defmodule BlogPostWorkflow.Pipeline do
 
   defp finish_output_only(results, env, tmp_dir, log, feed_failed?) do
     log.(:info, "outputOnly mode: set `results` variable. Readme not committed.")
-    json = Jason.encode!(results)
+    json = JSON.encode!(results)
     output_result = Action.write_output(env, "results", json)
     file_path = Path.join(tmp_dir, "blog_post_workflow_output.json")
     file_result = write_file(file_path, json)
@@ -254,9 +273,151 @@ defmodule BlogPostWorkflow.Pipeline do
   defp maybe_pull(true, workspace), do: Git.pull(workspace)
 
   defp update_readmes(options, block, workspace, log) do
+    with {:ok, planned} <- plan_readmes(options.readme_path, block, workspace, options) do
+      write_readmes(planned, workspace, log)
+    end
+  end
+
+  defp plan_readmes(paths, block, workspace, options) do
+    with {:ok, real_base} <- workspace_real_path(workspace) do
+      plan_readmes_in(paths, block, workspace, options, real_base)
+    end
+  end
+
+  defp workspace_real_path(workspace) do
+    case real_path(workspace) do
+      {:ok, real_base} -> {:ok, real_base}
+      {:error, reason} -> {:error, "Cannot resolve workspace path: #{inspect(reason)}"}
+    end
+  end
+
+  defp plan_readmes_in(paths, block, workspace, options, real_base) do
     result =
-      Enum.reduce_while(options.readme_path, {:ok, []}, fn configured_path, {:ok, changed} ->
-        update_readme_step(configured_path, block, workspace, options, log, changed)
+      Enum.reduce_while(paths, {:ok, []}, fn configured_path, {:ok, planned} ->
+        case plan_readme(configured_path, block, workspace, options, real_base) do
+          {:ok, entry} -> {:cont, {:ok, [entry | planned]}}
+          {:error, _message} = error -> {:halt, error}
+        end
+      end)
+
+    case result do
+      {:ok, planned} ->
+        {:ok, planned |> Enum.reverse() |> Enum.uniq_by(& &1.full_path)}
+
+      {:error, _message} = error ->
+        error
+    end
+  end
+
+  defp plan_readme(configured_path, block, workspace, options, real_base) do
+    with {:ok, _relative} <- safe_readme_path(configured_path, workspace),
+         full_path = Path.expand(configured_path, workspace),
+         :ok <- ensure_real_path_inside(configured_path, full_path, real_base),
+         {:ok, content} <- read_file(configured_path, full_path),
+         {:ok, updated} <- replace_readme(configured_path, content, block, options) do
+      {:ok,
+       %{
+         configured_path: configured_path,
+         full_path: full_path,
+         content: content,
+         updated: updated
+       }}
+    end
+  end
+
+  defp ensure_real_path_inside(configured_path, full_path, real_base) do
+    case real_path(full_path) do
+      {:ok, real_full} ->
+        if path_inside?(real_full, real_base) do
+          :ok
+        else
+          {:error, "readme_path must stay inside the workspace: #{inspect(configured_path)}"}
+        end
+
+      {:error, :enoent} ->
+        :ok
+
+      {:error, reason} ->
+        {:error, "Cannot resolve #{configured_path}: #{inspect(reason)}"}
+    end
+  end
+
+  defp path_inside?(_path, "/"), do: true
+  defp path_inside?(path, base) when path == base, do: true
+  defp path_inside?(path, base), do: String.starts_with?(path, base <> "/")
+
+  defp safe_readme_path(configured_path, workspace) do
+    case Path.safe_relative(configured_path, workspace) do
+      {:ok, relative} ->
+        {:ok, relative}
+
+      :error ->
+        {:error, "readme_path must stay inside the workspace: #{inspect(configured_path)}"}
+    end
+  end
+
+  # Resolves symlinks component by component without relying on File.realpath/1,
+  # which is not available in Elixir 1.20.
+  defp real_path(path) when is_binary(path) do
+    resolve_path(Path.split(Path.expand(path)), [], @max_symlink_hops)
+  end
+
+  defp resolve_path([], acc, _hops), do: {:ok, absolute_path(acc)}
+  defp resolve_path(["/" | rest], _acc, hops), do: resolve_path(rest, [], hops)
+  defp resolve_path(["." | rest], acc, hops), do: resolve_path(rest, acc, hops)
+
+  defp resolve_path([".." | rest], acc, hops) do
+    resolve_path(rest, tl_or_empty(acc), hops)
+  end
+
+  defp resolve_path([part | rest], acc, hops) do
+    candidate = absolute_path([part | acc])
+    resolve_candidate(candidate, part, rest, acc, hops)
+  end
+
+  defp resolve_candidate(candidate, part, rest, acc, hops) do
+    case File.lstat(candidate) do
+      {:ok, %File.Stat{type: :symlink}} -> follow_symlink(candidate, rest, acc, hops)
+      {:ok, _stat} -> resolve_path(rest, [part | acc], hops)
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp follow_symlink(candidate, rest, acc, hops) do
+    if hops == 0 do
+      {:error, :eloop}
+    else
+      case File.read_link(candidate) do
+        {:ok, target} -> follow_target(target, rest, acc, hops - 1)
+        {:error, reason} -> {:error, reason}
+      end
+    end
+  end
+
+  defp follow_target(target, rest, acc, hops) do
+    target_parts = Path.split(target)
+
+    if Path.type(target) == :absolute do
+      resolve_path(target_parts ++ rest, [], hops)
+    else
+      resolve_path(target_parts ++ rest, acc, hops)
+    end
+  end
+
+  defp tl_or_empty([]), do: []
+  defp tl_or_empty([_ | rest]), do: rest
+
+  defp absolute_path(parts) do
+    case Enum.reverse(parts) do
+      [] -> "/"
+      reversed_parts -> "/" <> Enum.join(reversed_parts, "/")
+    end
+  end
+
+  defp write_readmes(planned, workspace, log) do
+    result =
+      Enum.reduce_while(planned, {:ok, []}, fn entry, {:ok, changed} ->
+        write_planned(entry, workspace, log, changed)
       end)
 
     case result do
@@ -265,40 +426,25 @@ defmodule BlogPostWorkflow.Pipeline do
     end
   end
 
-  defp update_readme_step(configured_path, block, workspace, options, log, changed) do
-    case update_readme(configured_path, block, workspace, options, log) do
-      {:written, relative_path} ->
-        {:cont, {:ok, [relative_path | changed]}}
+  defp write_planned(%{content: updated, updated: updated}, _workspace, _log, changed) do
+    {:cont, {:ok, changed}}
+  end
 
-      :unchanged ->
-        {:cont, {:ok, changed}}
-
-      {:error, message} ->
-        {:halt, {:error, message}}
+  defp write_planned(entry, workspace, log, changed) do
+    case write_readme(entry, workspace, log) do
+      {:ok, relative_path} -> {:cont, {:ok, [relative_path | changed]}}
+      {:error, _message} = error -> {:halt, error}
     end
   end
 
-  defp update_readme(configured_path, block, workspace, options, log) do
-    full_path = Path.expand(configured_path, workspace)
-
-    with {:ok, content} <- read_file(configured_path, full_path),
-         {:ok, updated} <- replace_readme(configured_path, content, block, options) do
-      write_if_changed(updated, content, configured_path, full_path, workspace, log)
-    end
-  end
-
-  defp write_if_changed(updated, updated, _configured_path, _full_path, _workspace, _log) do
-    :unchanged
-  end
-
-  defp write_if_changed(updated, _content, configured_path, full_path, workspace, log) do
-    case File.write(full_path, updated) do
+  defp write_readme(entry, workspace, log) do
+    case File.write(entry.full_path, entry.updated) do
       :ok ->
-        log.(:info, "Writing to #{configured_path}")
-        {:written, Path.relative_to(full_path, workspace)}
+        log.(:info, "Writing to #{entry.configured_path}")
+        {:ok, Path.relative_to(entry.full_path, workspace)}
 
       {:error, reason} ->
-        {:error, "Cannot write #{configured_path}: #{:file.format_error(reason)}"}
+        {:error, "Cannot write #{entry.configured_path}: #{:file.format_error(reason)}"}
     end
   end
 
@@ -324,10 +470,17 @@ defmodule BlogPostWorkflow.Pipeline do
     end
   end
 
-  defp after_readme(options, changed, true, workspace, now, log) do
-    if changed != [] and not options.skip_commit do
-      with :ok <- Git.commit(workspace, changed, options),
-           :ok <- Git.push(workspace, options.gh_token) do
+  defp after_readme(
+         %Options{git: %Options.Git{commit_mode: mode}} = options,
+         changed,
+         true,
+         workspace,
+         now,
+         log
+       ) do
+    if changed != [] and mode in [:commit_with_keepalive, :commit_without_keepalive] do
+      with :ok <- Git.commit(workspace, changed, options.git),
+           :ok <- Git.push(workspace, options.git.token) do
         log.(:info, "Readme updated successfully in the upstream repository")
         :ok
       end
@@ -341,17 +494,27 @@ defmodule BlogPostWorkflow.Pipeline do
     :ok
   end
 
-  defp keepalive_or_skip(%Options{enable_keepalive: false}, _workspace, _now, log) do
-    log.(:info, "No change detected, skipping")
-    :ok
+  defp keepalive_or_skip(
+         %Options{git: %Options.Git{commit_mode: mode}} = options,
+         workspace,
+         now,
+         log
+       ) do
+    if mode in [:keepalive_only, :commit_with_keepalive] do
+      case Git.last_commit_time(workspace) do
+        {:ok, unix} -> maybe_keepalive(options, workspace, unix, now, log)
+        {:error, message} -> {:error, message}
+      end
+    else
+      log.(:info, "No change detected, skipping")
+      :ok
+    end
   end
 
-  defp keepalive_or_skip(options, workspace, now, log) do
-    {:ok, unix} = Git.last_commit_time(workspace)
-
+  defp maybe_keepalive(options, workspace, unix, now, log) do
     if Git.keepalive_due?(unix, DateTime.to_unix(now)) do
-      with :ok <- Git.keepalive_commit(workspace, options),
-           :ok <- Git.push(workspace, options.gh_token) do
+      with :ok <- Git.keepalive_commit(workspace, options.git),
+           :ok <- Git.push(workspace, options.git.token) do
         log.(:info, "Created a keepalive commit")
         :ok
       end

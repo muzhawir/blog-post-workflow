@@ -148,21 +148,8 @@ defmodule BlogPostWorkflow.DateFormat do
     end
   end
 
-  defp weekday_short(1), do: Enum.at(@weekdays_short, 0)
-  defp weekday_short(2), do: Enum.at(@weekdays_short, 1)
-  defp weekday_short(3), do: Enum.at(@weekdays_short, 2)
-  defp weekday_short(4), do: Enum.at(@weekdays_short, 3)
-  defp weekday_short(5), do: Enum.at(@weekdays_short, 4)
-  defp weekday_short(6), do: Enum.at(@weekdays_short, 5)
-  defp weekday_short(7), do: Enum.at(@weekdays_short, 6)
-
-  defp weekday_long(1), do: Enum.at(@weekdays_long, 0)
-  defp weekday_long(2), do: Enum.at(@weekdays_long, 1)
-  defp weekday_long(3), do: Enum.at(@weekdays_long, 2)
-  defp weekday_long(4), do: Enum.at(@weekdays_long, 3)
-  defp weekday_long(5), do: Enum.at(@weekdays_long, 4)
-  defp weekday_long(6), do: Enum.at(@weekdays_long, 5)
-  defp weekday_long(7), do: Enum.at(@weekdays_long, 6)
+  defp weekday_short(day), do: Enum.at(@weekdays_short, day - 1)
+  defp weekday_long(day), do: Enum.at(@weekdays_long, day - 1)
 
   defp hour12(hour) do
     case rem(hour, 12) do

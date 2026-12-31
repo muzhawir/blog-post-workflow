@@ -100,6 +100,22 @@ defmodule BlogPostWorkflow.ActionTest do
       assert message =~ "Unexpected argument"
     end
 
+    test "main prints errors through GitHub annotations in Actions" do
+      ebin = Application.app_dir(:blog_post_workflow, "ebin")
+      elixir = System.find_executable("elixir") || flunk("elixir executable not found")
+
+      {output, status} =
+        System.cmd(
+          elixir,
+          ["-pa", ebin, "-e", "BlogPostWorkflow.CLI.main([\"--unknown=1\"])"],
+          env: [{"GITHUB_ACTIONS", "true"}],
+          stderr_to_stdout: true
+        )
+
+      assert status == 1
+      assert output =~ "::error::Unknown option: --unknown"
+    end
+
     test "reports option validation errors from flags and INPUTS_JSON" do
       assert {:error, message} = CLI.run([], %{})
       assert message =~ "feed_list is required"

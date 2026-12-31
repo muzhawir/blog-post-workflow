@@ -313,10 +313,10 @@ defmodule BlogPostWorkflow.PipelineTest do
 
     [line] = output_path |> File.read!() |> String.split("\n", trim: true)
     assert "results=" <> json = line
-    assert Jason.decode!(json) == result.results
+    assert JSON.decode!(json) == result.results
 
     file_json = File.read!(Path.join(dir, "blog_post_workflow_output.json"))
-    assert Jason.decode!(file_json) == result.results
+    assert JSON.decode!(file_json) == result.results
 
     logs = logs()
     assert info_logged?(logs, "outputOnly mode")
@@ -566,5 +566,111 @@ defmodule BlogPostWorkflow.PipelineTest do
     assert Enum.any?(logs, fn {level, message} ->
              level == :warning and message =~ "Missing link"
            end)
+  end
+
+  test "contains fetch exits, throws, and exceptions as feed errors" do
+    dir = tmp_dir("pipeline-exit")
+    write!(dir, "README.md", @default_readme)
+
+    fetch = fn
+      "https://a.example/feed", _config -> {:ok, [item("A1", "https://a.example/1")]}
+      "https://b.example/feed", _config -> exit(:boom)
+      "https://c.example/feed", _config -> throw(:nope)
+      "https://d.example/feed", _config -> raise "boom"
+    end
+
+    options =
+      parse_options(%{
+        "feed_list" =>
+          "https://a.example/feed,https://b.example/feed,https://c.example/feed,https://d.example/feed"
+      })
+
+    result = Pipeline.run(options, pipeline_deps(dir, %{}, %{fetch: fetch}))
+    assert result.exit_code == 1
+    assert Enum.map(result.results, & &1["title"]) == ["A1"]
+
+    logs = logs()
+    assert error_logged?(logs, "https://b.example/feed runner failed")
+    assert error_logged?(logs, "Fetch task exited")
+    assert error_logged?(logs, "https://c.example/feed runner failed")
+    assert error_logged?(logs, "Fetch task exited")
+    assert error_logged?(logs, "https://d.example/feed runner failed")
+    assert error_logged?(logs, "RuntimeError")
+  end
+
+  test "kills a fetch that exceeds the fetch timeout and reports it" do
+    dir = tmp_dir("pipeline-timeout")
+    write!(dir, "README.md", @default_readme)
+
+    fetch = fn _url, _options ->
+      Process.sleep(500)
+      {:ok, [item("A1", "https://a.example/1")]}
+    end
+
+    deps = pipeline_deps(dir, %{}, %{fetch: fetch, fetch_timeout_ms: 50})
+    result = Pipeline.run(parse_options(%{}), deps)
+
+    assert result.exit_code == 1
+    assert result.results == []
+    assert error_logged?(logs(), "Request timed out")
+  end
+
+  test "rejects README paths that escape the workspace" do
+    dir = tmp_dir("pipeline-escape")
+    suffix = System.unique_integer([:positive, :monotonic])
+    outside = Path.join(System.tmp_dir!(), "bpw-escape-#{suffix}.md")
+    ExUnit.Callbacks.on_exit(fn -> File.rm(outside) end)
+
+    feeds = %{"https://a.example/feed" => [item("A1", "https://a.example/1")]}
+
+    for configured <- [outside, "../bpw-escape-#{suffix}.md"] do
+      options = parse_options(%{"readme_path" => configured})
+      result = Pipeline.run(options, pipeline_deps(dir, feeds))
+      assert result.exit_code == 1
+      assert error_logged?(logs(), "readme_path must stay inside the workspace")
+      refute File.exists?(outside)
+    end
+  end
+
+  test "rejects a README symlink pointing outside the workspace" do
+    dir = tmp_dir("pipeline-symlink")
+    outside_dir = tmp_dir("pipeline-outside")
+    outside = write!(outside_dir, "README.md", @default_readme)
+    File.ln_s!(outside, Path.join(dir, "README.md"))
+
+    feeds = %{"https://a.example/feed" => [item("A1", "https://a.example/1")]}
+    result = Pipeline.run(parse_options(%{}), pipeline_deps(dir, feeds))
+
+    assert result.exit_code == 1
+    assert File.read!(outside) == @default_readme
+    assert error_logged?(logs(), "readme_path must stay inside the workspace")
+  end
+
+  test "follows a README symlink that stays inside the workspace" do
+    dir = tmp_dir("pipeline-symlink-inside")
+    write!(dir, "README.md", @default_readme)
+    File.ln_s!("README.md", Path.join(dir, "LINK.md"))
+
+    feeds = %{"https://a.example/feed" => [item("A1", "https://a.example/1")]}
+    options = parse_options(%{"readme_path" => "LINK.md"})
+    result = Pipeline.run(options, pipeline_deps(dir, feeds))
+
+    assert result.exit_code == 0
+    assert File.read!(Path.join(dir, "README.md")) =~ "- [A1](https://a.example/1)"
+  end
+
+  test "validates every README before writing any of them" do
+    dir = tmp_dir("pipeline-plan")
+    write!(dir, "README.md", @default_readme)
+    write!(dir, "docs/BAD.md", "# No markers here\n")
+
+    feeds = %{"https://a.example/feed" => [item("A1", "https://a.example/1")]}
+    options = parse_options(%{"readme_path" => "README.md,docs/BAD.md"})
+    result = Pipeline.run(options, pipeline_deps(dir, feeds))
+
+    assert result.exit_code == 1
+    assert File.read!(Path.join(dir, "README.md")) == @default_readme
+    assert File.read!(Path.join(dir, "docs/BAD.md")) == "# No markers here\n"
+    assert error_logged?(logs(), "docs/BAD.md")
   end
 end

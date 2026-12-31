@@ -48,6 +48,8 @@ defmodule BlogPostWorkflow.PostTest do
       assert Post.parse_date("   ") == nil
       assert Post.parse_date("not a date") == nil
       assert Post.parse_date("2026-99-99T99:99:99Z") == nil
+      assert Post.parse_date("x") == nil
+      assert Post.parse_date("today") == nil
     end
   end
 
@@ -109,6 +111,9 @@ defmodule BlogPostWorkflow.PostTest do
 
       other_title = %{comment | title: "Answer by alice"}
       assert {:ok, _post, _warnings} = Post.transform(other_title, nil, options, @now)
+
+      upper_host = %{comment | link: "https://STACKOVERFLOW.com/questions/1"}
+      assert Post.transform(upper_host, nil, options, @now) == :filtered
     end
 
     test "uses custom comment patterns and stackexchange host" do
@@ -134,8 +139,8 @@ defmodule BlogPostWorkflow.PostTest do
 
       assert {:ok, _post, _warnings} = Post.transform(exchange, nil, options, @now)
 
-      both = options(%{"filter_comments" => "stackexchange_extra"})
-      assert exchange |> Post.transform(nil, both, @now) |> elem(0) == :ok
+      disabled = options(%{"filter_comments" => ""})
+      assert {:ok, _post, _warnings} = Post.transform(exchange, nil, disabled, @now)
     end
 
     test "filters by daysAgo" do

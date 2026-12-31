@@ -3,7 +3,7 @@ defmodule BlogPostWorkflow.Git do
   Runs git pull, commit, push, and keepalive through the `git` executable.
   """
 
-  alias BlogPostWorkflow.Options
+  alias BlogPostWorkflow.Options.Git, as: GitConfig
 
   @keepalive_days 50
 
@@ -21,19 +21,18 @@ defmodule BlogPostWorkflow.Git do
   @doc """
   Stages and commits the given README paths with the configured committer.
   """
-  @spec commit(String.t(), [String.t()], Options.t()) :: :ok | {:error, String.t()}
-  def commit(workspace, paths, %Options{} = options)
-      when is_binary(workspace) and is_list(paths) do
+  @spec commit(String.t(), [String.t()], GitConfig.t()) :: :ok | {:error, String.t()}
+  def commit(workspace, paths, %GitConfig{} = git) when is_binary(workspace) and is_list(paths) do
     identity = [
       "-c",
-      "user.name=" <> options.committer_username,
+      "user.name=" <> git.committer_username,
       "-c",
-      "user.email=" <> options.committer_email
+      "user.email=" <> git.committer_email
     ]
 
     with :ok <- run_ok(["add", "--" | paths], workspace),
          {:ok, _output} <-
-           run(identity ++ ["commit", "-m", options.commit_message, "--" | paths], workspace) do
+           run(identity ++ ["commit", "-m", git.commit_message, "--" | paths], workspace) do
       :ok
     end
   end
@@ -66,38 +65,69 @@ defmodule BlogPostWorkflow.Git do
   end
 
   @doc """
-  Returns the timestamp of the last commit in seconds, or `nil` when there is
-  no commit yet.
+  Returns the timestamp of the last commit in seconds, or `nil` when the
+  repository has no commit yet.
+
+  Returns `{:error, message}` when the workspace is not a git repository or
+  `git log` fails for another reason.
   """
-  @spec last_commit_time(String.t()) :: {:ok, non_neg_integer() | nil}
+  @spec last_commit_time(String.t()) ::
+          {:ok, non_neg_integer() | nil} | {:error, String.t()}
   def last_commit_time(workspace) when is_binary(workspace) do
     case run(["log", "-1", "--format=%ct"], workspace) do
       {:ok, output} ->
-        case Integer.parse(String.trim(output)) do
-          {unix, _rest} when unix >= 0 -> {:ok, unix}
-          _ -> {:ok, nil}
-        end
+        parse_commit_time(output)
 
-      {:error, _message} ->
-        {:ok, nil}
+      {:error, message} ->
+        if git_repo?(workspace) and not head_exists?(workspace) do
+          {:ok, nil}
+        else
+          {:error, message}
+        end
+    end
+  end
+
+  defp parse_commit_time(output) do
+    case Integer.parse(String.trim(output)) do
+      {unix, ""} when unix >= 0 -> {:ok, unix}
+      :error -> unexpected_timestamp(output)
+      {_unix, _rest} -> unexpected_timestamp(output)
+    end
+  end
+
+  defp unexpected_timestamp(output) do
+    {:error, "git log returned an unexpected commit timestamp: #{inspect(output)}"}
+  end
+
+  defp git_repo?(workspace) do
+    case run(["rev-parse", "--git-dir"], workspace) do
+      {:ok, _output} -> true
+      {:error, _message} -> false
+    end
+  end
+
+  defp head_exists?(workspace) do
+    case run(["rev-parse", "--verify", "--quiet", "HEAD"], workspace) do
+      {:ok, _output} -> true
+      {:error, _message} -> false
     end
   end
 
   @doc """
   Creates an empty keepalive commit with the dummy commit message.
   """
-  @spec keepalive_commit(String.t(), Options.t()) :: :ok | {:error, String.t()}
-  def keepalive_commit(workspace, %Options{} = options) when is_binary(workspace) do
+  @spec keepalive_commit(String.t(), GitConfig.t()) :: :ok | {:error, String.t()}
+  def keepalive_commit(workspace, %GitConfig{} = git) when is_binary(workspace) do
     identity = [
       "-c",
-      "user.name=" <> options.committer_username,
+      "user.name=" <> git.committer_username,
       "-c",
-      "user.email=" <> options.committer_email
+      "user.email=" <> git.committer_email
     ]
 
     with {:ok, _output} <-
            run(
-             identity ++ ["commit", "--allow-empty", "-m", options.dummy_commit_message],
+             identity ++ ["commit", "--allow-empty", "-m", git.dummy_commit_message],
              workspace
            ) do
       :ok
@@ -174,8 +204,11 @@ defmodule BlogPostWorkflow.Git do
     expected = Base.encode64("x-access-token:" <> token)
 
     case Regex.run(~r/^\s*authorization:\s*basic\s+(\S+)\s*$/i, value) do
-      [_, encoded] -> encoded == expected
-      _ -> false
+      [_, encoded] ->
+        byte_size(encoded) == byte_size(expected) and :crypto.hash_equals(encoded, expected)
+
+      _ ->
+        false
     end
   end
 

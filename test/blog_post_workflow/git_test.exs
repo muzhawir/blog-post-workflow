@@ -15,17 +15,15 @@ defmodule BlogPostWorkflow.GitTest do
   end
 
   defp commit_options(extra \\ %{}) do
-    options(
-      Map.merge(
-        %{
-          "committer_username" => "Bot",
-          "committer_email" => "bot@example.com",
-          "commit_message" => "update readme",
-          "dummy_commit_message" => "dummy keepalive"
-        },
-        extra
-      )
-    )
+    %{
+      "committer_username" => "Bot",
+      "committer_email" => "bot@example.com",
+      "commit_message" => "update readme",
+      "dummy_commit_message" => "dummy keepalive"
+    }
+    |> Map.merge(extra)
+    |> options()
+    |> Map.fetch!(:git)
   end
 
   test "commits only the given paths" do
@@ -138,6 +136,12 @@ defmodule BlogPostWorkflow.GitTest do
     assert {:ok, unix} = Git.last_commit_time(dir)
     assert is_integer(unix)
     assert_in_delta DateTime.to_unix(DateTime.utc_now()), unix, 60
+  end
+
+  test "last_commit_time reports an error outside a git repository" do
+    dir = tmp_dir("git-not-repo")
+    assert {:error, message} = Git.last_commit_time(dir)
+    assert message =~ "not a git repository"
   end
 
   test "keepalive_due? uses a 50 day window" do
