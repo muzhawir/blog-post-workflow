@@ -11,6 +11,8 @@ defmodule BlogPostWorkflow.Feed.Parser do
   @atom_ns "http://www.w3.org/2005/Atom"
   @rss1_ns "http://purl.org/rss/1.0/"
   @dc_ns "http://purl.org/dc/elements/1.1/"
+  @max_depth 256
+  @max_bytes 10 * 1024 * 1024
 
   @type raw_item :: %{
           title: String.t() | nil,
@@ -25,13 +27,29 @@ defmodule BlogPostWorkflow.Feed.Parser do
   @type result :: %{format: :atom | :rss | :rss1, items: [raw_item()]}
 
   @doc """
+  Returns the maximum accepted XML document size in bytes.
+  """
+  @spec max_bytes() :: pos_integer()
+  def max_bytes, do: @max_bytes
+
+  @doc """
   Parses `xml` into a feed result.
 
   `custom_tag_names` is the list of element names (as written, with prefixes)
-  to collect from each item.
+  to collect from each item. Returns `{:error, message}` when `xml` exceeds
+  `max_bytes/0`, nests deeper than #{@max_depth} elements, is malformed, or is
+  not a recognized feed.
   """
   @spec parse(String.t(), [String.t()]) :: {:ok, result()} | {:error, String.t()}
   def parse(xml, custom_tag_names \\ []) when is_binary(xml) and is_list(custom_tag_names) do
+    if byte_size(xml) > @max_bytes do
+      {:error, "XML document exceeds #{@max_bytes} bytes"}
+    else
+      parse_document(xml, custom_tag_names)
+    end
+  end
+
+  defp parse_document(xml, custom_tag_names) do
     initial = %{
       format: nil,
       custom_tags: MapSet.new(custom_tag_names),
@@ -41,7 +59,8 @@ defmodule BlogPostWorkflow.Feed.Parser do
       items: [],
       item: nil,
       item_depth: nil,
-      child: nil
+      child: nil,
+      error: nil
     }
 
     case Saxy.parse_string(xml, __MODULE__, initial) do
@@ -51,10 +70,9 @@ defmodule BlogPostWorkflow.Feed.Parser do
       {:error, %Saxy.ParseError{} = error} ->
         {:error, "Invalid XML: " <> Exception.message(error)}
     end
-  rescue
-    exception -> {:error, "Invalid XML: " <> Exception.message(exception)}
   end
 
+  defp finish(%{error: error}) when is_binary(error), do: {:error, error}
   defp finish(%{format: nil}), do: {:error, "Feed is not recognized as RSS 1.0, RSS 2.0, or Atom"}
 
   defp finish(state) do
@@ -78,6 +96,10 @@ defmodule BlogPostWorkflow.Feed.Parser do
           {:ok, state}
         end
     end
+  end
+
+  def handle_event(:start_element, _element, %{depth: depth} = state) when depth >= @max_depth do
+    {:stop, %{state | error: "XML nesting exceeds maximum depth of #{@max_depth}"}}
   end
 
   def handle_event(:start_element, {qname, attributes}, state) do
@@ -260,12 +282,8 @@ defmodule BlogPostWorkflow.Feed.Parser do
     if MapSet.member?(custom_tags, qname), do: {:custom, qname}
   end
 
-  defp collect_chars?(%{role: :author, depth: child_depth}, %{
-         format: :atom,
-         depth: depth,
-         path: path
-       }) do
-    depth == child_depth + 1 and local_name(hd(path)) == "name"
+  defp collect_chars?(%{role: :author} = child, %{format: :atom} = state) do
+    state.depth == child.depth + 1 and local_name(hd(state.path)) == "name"
   end
 
   defp collect_chars?(_child, _state), do: true
@@ -299,7 +317,7 @@ defmodule BlogPostWorkflow.Feed.Parser do
         item
 
       href ->
-        %{item | links: item.links ++ [%{href: href, rel: attribute(attrs, "rel")}]}
+        %{item | links: [%{href: href, rel: attribute(attrs, "rel")} | item.links]}
     end
   end
 
@@ -355,7 +373,7 @@ defmodule BlogPostWorkflow.Feed.Parser do
 
     link =
       case format do
-        :atom -> choose_atom_link(item.links)
+        :atom -> item.links |> Enum.reverse() |> choose_atom_link()
         _ -> item.link
       end
 

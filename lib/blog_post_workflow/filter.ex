@@ -35,7 +35,7 @@ defmodule BlogPostWorkflow.Filter do
   def date?(_date, %Options{filter_dates: nil}, %DateTime{}), do: true
 
   def date?(%DateTime{} = date, %Options{filter_dates: {:days_ago, days}}, %DateTime{} = now) do
-    cutoff = DateTime.add(now, -days * 86_400, :second)
+    cutoff = DateTime.shift(now, day: -days)
     DateTime.compare(date, cutoff) != :lt
   end
 
@@ -59,8 +59,8 @@ defmodule BlogPostWorkflow.Filter do
       Enum.reduce(posts, {[], %{titles: MapSet.new(), descriptions: MapSet.new()}}, fn post,
                                                                                        {kept,
                                                                                         seen} ->
-        title = post.title |> to_string() |> String.trim()
-        description = post.description |> to_string() |> String.trim()
+        title = String.trim(post.title)
+        description = String.trim(post.description)
 
         duplicate? =
           (title != "" and MapSet.member?(seen.titles, title)) or
@@ -84,23 +84,14 @@ defmodule BlogPostWorkflow.Filter do
   defp add_if_present(set, ""), do: set
   defp add_if_present(set, value), do: MapSet.put(set, value)
 
-  defp host_matches?(link, source) do
-    host = host(link)
-    expected = if source == :stackoverflow, do: "stackoverflow.com", else: "stackexchange.com"
-    host == expected
-  end
+  defp host_matches?(link, :stackoverflow), do: host(link) == "stackoverflow.com"
+  defp host_matches?(link, :stackexchange), do: host(link) == "stackexchange.com"
 
   defp host(link) do
-    if link == "" do
-      nil
-    else
-      case URI.parse(link) do
-        %URI{host: host} when is_binary(host) -> host
-        _ -> nil
-      end
+    case URI.new(link) do
+      {:ok, %URI{host: host}} when is_binary(host) and host != "" -> String.downcase(host)
+      _ -> nil
     end
-  rescue
-    _ -> nil
   end
 
   defp string_field(raw, key) do

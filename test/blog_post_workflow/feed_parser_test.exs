@@ -230,4 +230,19 @@ defmodule BlogPostWorkflow.Feed.ParserTest do
     assert {:error, message} = Parser.parse("")
     assert message =~ "Invalid XML"
   end
+
+  test "rejects documents above the byte limit" do
+    xml = String.duplicate("x", Parser.max_bytes() + 1)
+    assert {:error, message} = Parser.parse(xml)
+    assert message =~ "XML document exceeds"
+  end
+
+  test "rejects documents nested deeper than 256 elements" do
+    open = String.duplicate("<a>", 260)
+    close = String.duplicate("</a>", 260)
+    xml = ~s(<rss version="2.0"><channel><item>#{open}#{close}</item></channel></rss>)
+
+    assert {:error, message} = Parser.parse(xml)
+    assert message =~ "nesting exceeds maximum depth of 256"
+  end
 end

@@ -22,11 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The oldest version that mix.exs allows.
-          - name: Oldest Elixir
-            elixir: 1.15.8-otp-26
-            otp: 26.2.5.21
-          # The version used for development.
+          # The version used for development, also the minimum mix.exs allows.
           - name: Current Elixir
             version-file: mise.toml
             lint: true
@@ -49,6 +45,8 @@ jobs:
       - run: mix format --check-formatted
         if: ${{ matrix.lint }}
       - run: mix credo --strict
+        if: ${{ matrix.lint }}
+      - run: mix hex.audit
         if: ${{ matrix.lint }}
 
   dialyzer:

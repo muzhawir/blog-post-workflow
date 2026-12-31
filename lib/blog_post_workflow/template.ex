@@ -7,14 +7,17 @@ defmodule BlogPostWorkflow.Template do
   alias BlogPostWorkflow.Options
   alias BlogPostWorkflow.Post
 
+  @type ctx :: %{now: DateTime.t(), repo: String.t(), actions: boolean()}
+
   @doc """
   Renders the post list block.
 
-  `ctx` is a map with `:now` (`DateTime`), `:repo` (`GITHUB_REPOSITORY`), and
-  `:actions` (boolean, whether running in GitHub Actions).
+  `ctx` has `:now` (`DateTime`), `:repo` (`GITHUB_REPOSITORY`), and `:actions`
+  (boolean, whether running in GitHub Actions).
   """
-  @spec render([Post.t()], Options.t(), map()) :: String.t()
-  def render(posts, %Options{} = options, ctx) when is_list(posts) and is_map(ctx) do
+  @spec render([Post.t()], Options.t(), ctx()) :: String.t()
+  def render(posts, %Options{} = options, %{now: %DateTime{}, repo: repo, actions: actions} = ctx)
+      when is_list(posts) and is_binary(repo) and is_boolean(actions) do
     if options.template == "default" do
       render_default(posts)
     else
@@ -64,7 +67,6 @@ defmodule BlogPostWorkflow.Template do
 
   defp format_date(nil, _mask, _now), do: ""
 
-  # Emoji parameters and selection
   defp format_date(%DateTime{} = date, mask, now) do
     DateFormat.format(date, mask, now)
   end
@@ -115,24 +117,17 @@ defmodule BlogPostWorkflow.Template do
   end
 
   defp choose_random(index, choices, %Options{} = options, ctx) do
-    # Single-pass template scanner
     seed = seed_base(options, ctx) <> Integer.to_string(index)
     hash = :crypto.hash(:sha256, "blog-post-workflow:" <> seed)
     <<number::unsigned-big-integer-size(64), _rest::binary>> = hash
     Enum.at(choices, rem(number, length(choices)))
   end
 
-  defp seed_base(%Options{rand_seed: rand_seed}, ctx) do
+  defp seed_base(%Options{rand_seed: rand_seed}, %{actions: actions, repo: repo}) do
     cond do
-      is_binary(rand_seed) and rand_seed != "" ->
-        rand_seed
-
-      Map.get(ctx, :actions) == true and is_binary(Map.get(ctx, :repo)) and
-          Map.get(ctx, :repo) != "" ->
-        Map.get(ctx, :repo)
-
-      true ->
-        "example"
+      is_binary(rand_seed) and rand_seed != "" -> rand_seed
+      actions and repo != "" -> repo
+      true -> "example"
     end
   end
 

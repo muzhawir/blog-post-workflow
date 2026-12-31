@@ -220,7 +220,7 @@ defmodule BlogPostWorkflow.Post do
         Map.put(acc, key, value)
       end)
 
-    if not options.disable_sort and match?(%DateTime{}, post.date) do
+    if options.sort_mode in [:date_asc, :date_desc] and match?(%DateTime{}, post.date) do
       Map.put(base, "date", DateTime.to_iso8601(post.date))
     else
       base
@@ -252,10 +252,10 @@ defmodule BlogPostWorkflow.Post do
       {:ok, datetime, _offset} ->
         to_utc(datetime)
 
-      _ ->
+      {:error, _reason} ->
         case Date.from_iso8601(value) do
           {:ok, date} -> DateTime.new!(date, ~T[00:00:00], "Etc/UTC")
-          _ -> nil
+          {:error, _reason} -> nil
         end
     end
   end
@@ -298,7 +298,8 @@ defmodule BlogPostWorkflow.Post do
         offset
       )
     else
-      _ -> nil
+      nil -> nil
+      :error -> nil
     end
   end
 
@@ -372,11 +373,12 @@ defmodule BlogPostWorkflow.Post do
       {{year, month, day}, {hour, minute, second}} ->
         build_datetime(year, month, day, hour, minute, second, 0)
 
-      _ ->
+      :bad_date ->
         nil
     end
   rescue
-    _ -> nil
+    # :httpd_util converts short, non-date strings with FunctionClauseError.
+    FunctionClauseError -> nil
   end
 
   defp build_datetime(year, month, day, hour, minute, second, offset_seconds) do

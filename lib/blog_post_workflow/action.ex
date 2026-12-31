@@ -29,7 +29,7 @@ defmodule BlogPostWorkflow.Action do
   end
 
   defp decode_inputs(json) do
-    case Jason.decode(json) do
+    case JSON.decode(json) do
       {:ok, map} when is_map(map) ->
         {:ok, map}
 
@@ -37,7 +37,7 @@ defmodule BlogPostWorkflow.Action do
         {:error, "INPUTS_JSON must be a JSON object"}
 
       {:error, error} ->
-        {:error, "INPUTS_JSON is not valid JSON: #{Exception.message(error)}"}
+        {:error, "INPUTS_JSON is not valid JSON: #{inspect(error)}"}
     end
   end
 

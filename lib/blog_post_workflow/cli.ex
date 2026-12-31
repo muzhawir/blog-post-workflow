@@ -4,6 +4,7 @@ defmodule BlogPostWorkflow.CLI do
   """
 
   alias BlogPostWorkflow.Action
+  alias BlogPostWorkflow.Log
   alias BlogPostWorkflow.Options
   alias BlogPostWorkflow.Pipeline
 
@@ -25,7 +26,9 @@ defmodule BlogPostWorkflow.CLI do
   """
   @spec main([String.t()]) :: :ok | no_return()
   def main(args) do
-    case run(args, System.get_env()) do
+    env = System.get_env()
+
+    case run(args, env) do
       :help ->
         IO.puts(@usage)
 
@@ -36,7 +39,7 @@ defmodule BlogPostWorkflow.CLI do
         System.halt(code)
 
       {:error, message} ->
-        IO.puts(:stderr, "error: " <> message)
+        Log.error(message, env)
         System.halt(1)
     end
   end

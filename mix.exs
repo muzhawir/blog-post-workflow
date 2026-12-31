@@ -1,13 +1,13 @@
 defmodule BlogPostWorkflow.MixProject do
   use Mix.Project
 
-  @version "0.1.0"
+  @version "1.0.0"
 
   def project do
     [
       app: :blog_post_workflow,
       version: @version,
-      elixir: "~> 1.15",
+      elixir: "~> 1.20.5",
       start_permanent: Mix.env() == :prod,
       escript: escript(),
       deps: deps(),
@@ -32,7 +32,6 @@ defmodule BlogPostWorkflow.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
-      {:jason, "~> 1.4"},
       {:req, "~> 0.5"},
       {:saxy, "~> 1.6"},
 
