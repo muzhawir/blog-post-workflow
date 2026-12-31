@@ -2,14 +2,7 @@
 
 Elixir rebuild of [blog-post-workflow](https://github.com/gautamkrishnar/blog-post-workflow): a GitHub Action that puts your latest RSS/Atom posts into a marked section of a README.
 
-> [!NOTE]
-> Early stage. Only the Mix project skeleton, CI, the CLI `--help`, and the design spec exist. The pipeline is not implemented yet.
-
-## Design
-
-The full plan, inputs, behavior, differences from the JavaScript original, and open decisions are in [dev/spec.md](dev/spec.md).
-
-## Planned usage
+## Usage
 
 `.github/workflows/blog-post-workflow.yml`:
 
@@ -42,16 +35,30 @@ README:
 <!-- BLOG-POST-LIST:END -->
 ```
 
-## Development
+The repository must be published and tagged `v1` before the `uses:` line works. Inputs and behavior match the original action except for the differences listed in the spec.
+
+## Design
+
+Inputs, defaults, behavior, differences from the JavaScript original, and the remaining publishing steps are in [dev/spec.md](dev/spec.md).
+
+## Local usage
 
 ```shell
 mix deps.get
+mix escript.build
+./blog_post_workflow --help
+./blog_post_workflow --feed-list=https://example.com/feed.xml --readme-path=./README.md
+```
+
+Inputs also come from `INPUTS_JSON` or `INPUT_*` environment variables. Locally, git pull/commit/push is skipped unless `--commit` is passed; README files are still written.
+
+## Development
+
+```shell
 mix test
 mix format --check-formatted
 mix credo --strict
 mix dialyzer
-mix escript.build
-./blog_post_workflow --help
 ```
 
 ## License

@@ -1,7 +1,7 @@
 # Blog Post Workflow
 
 > [!NOTE]
-> Dokumen ini adalah rencana. Pipeline-nya belum ada; yang sudah ada baru kerangka proyek Mix, CI, CLI `--help`, dan spec ini.
+> Dokumen ini adalah spesifikasi perilaku yang sudah diimplementasikan di `lib/` dan diuji di `test/`. Yang belum dilakukan hanya menerbitkan repo GitHub, membuat tag `v1`, dan menguji action di repo demo.
 
 ## Apa yang dibangun
 
@@ -166,7 +166,7 @@ Action punya satu output, `results`: array JSON post yang lolos filter dan batas
 - `title`, `url`, `description` (string, bisa kosong), `categories` (array, bisa kosong) selalu ada.
 - `feedName` hanya ada kalau `feed_names` untuk feed itu tidak kosong.
 - Custom tag hanya ada kalau elemennya ada di item feed.
-- `date` (ISO 8601 UTC) hanya ada kalau sorting aktif (`disable_sort` bukan `"true"`).
+- `date` (ISO 8601 UTC) hanya ada kalau sorting aktif (`disable_sort` bukan `"true"`) dan post punya tanggal.
 - Escape HTML sudah diterapkan ke `title`, `description`, dan nilai custom tag sebelum masuk output. `url`, `categories`, `feedName` tidak di-escape.
 
 Saat `output_only=true`, array yang sama ditulis ke `$GITHUB_OUTPUT` sebagai `results=<json satu baris>` dan ke file `/tmp/blog_post_workflow_output.json`.
@@ -411,13 +411,13 @@ Dependensi runtime: `req` (HTTP), `saxy` (XML), `jason` (JSON untuk input/output
 
 ## Rencana pengerjaan
 
-1. **Selesai**: kerangka Mix, dependensi, formatter, Dialyzer, Credo, CI, CLI `--help`, spec ini.
-2. Options, Action (input dari `INPUTS_JSON`/`INPUT_*`, `GITHUB_OUTPUT`, anotasi), Log, dan tesnya.
-3. Feed fetch (Req), parser Saxy (Atom + RSS), Post, dan tesnya.
-4. Filter, transform, sort/select, Template, DateFormat, dan golden tes.
-5. Readme, mode `output_only`, dan tesnya.
-6. Git pull/commit/push + keepalive dan tesnya.
-7. `action.yml` composite + build escript, uji di repo demo lewat `workflow_dispatch` dan `schedule`, tulis panduan pemakaian di README.
+1. **Selesai**: kerangka Mix, dependensi, formatter, Dialyzer, Credo, CI, CLI, spec ini.
+2. **Selesai**: Options, Action (`INPUTS_JSON`/`INPUT_*`, `GITHUB_OUTPUT`, anotasi), Log.
+3. **Selesai**: Feed fetch (Req), parser Saxy (Atom + RSS), Post.
+4. **Selesai**: Filter, transform, sort/select, Template, DateFormat.
+5. **Selesai**: Readme, mode `output_only`.
+6. **Selesai**: Git pull/commit/push + keepalive.
+7. **Selesai di repo**: `action.yml` composite + build escript. **Belum**: repo GitHub dibuat, tag `v1` dibuat, action diuji di repo demo lewat `workflow_dispatch` dan `schedule`, dan output `results` dibaca `jq` di sana.
 
 Syarat selesai versi pertama: semua input di atas berfungsi kecuali `item_exec` yang ditolak jelas; `mix compile --warnings-as-errors`, `mix format --check-formatted`, `mix credo --strict`, `mix dialyzer`, dan `mix test` hijau; action terbukti memperbarui README di repo demo dan output `results` bisa dibaca `jq`.
 
@@ -440,12 +440,12 @@ Syarat selesai versi pertama: semua input di atas berfungsi kecuali `item_exec` 
 | Charset selain UTF-8/latin1/ascii | Didukung sebagian oleh Node | Charset lain → feed gagal | Hindari tabel konversi besar di versi pertama. |
 | Atom `content type="xhtml"` | Diserialkan kembali jadi HTML | Teksnya saja | Konten XHTML bersarang jarang; bisa ditambah kalau perlu. |
 
-## Yang masih perlu diputuskan
+## Keputusan yang sudah diambil
 
-- **`item_exec`**: dibuang permanen atau diganti transformasi terbatas (misalnya regex replace atau suffix)? Rekomendasi: dibuang; kasus pakainya jarang dan tidak aman.
-- **Kemasan action**: composite + escript (pilihan versi pertama) atau image Docker di GHCR. Ganti ke Docker hanya kalau overhead 30-60 detik per run mengganggu; pipeline tidak terpengaruh.
-- **Nama dan pemilik repo**: pemakaian `uses: <owner>/blog-post-workflow@v1` perlu repo GitHub yang belum dibuat. Perlu diputuskan juga apakah repo publik di bawah akun `muzhawir` dan kapan tag `v1` dibuat.
-- **Keepalive**: apakah `skip_commit=true` sebaiknya juga mematikan keepalive? Saat ini mengikuti upstream (tetap jalan).
-- **Format tanggal**: apakah named mask `dateformat` dan zona selain UTC perlu didukung?
-- **Feed non-UTF-8**: apakah charset windows-1252 perlu tabel konversi sendiri?
-- **Rilis**: strategi tag (`v1` mengambang vs `v1.x.y` saja) dan apakah perlu workflow rilis otomatis.
+- **`item_exec`**: dibuang permanen. Input yang diisi ditolak dengan pesan jelas; tidak ada eksekusi kode dari input.
+- **Kemasan action**: composite + escript. Image Docker di GHCR baru dipertimbangkan kalau overhead 30-60 detik per run mengganggu; pipeline tidak terpengaruh.
+- **Repo**: direncanakan publik sebagai `muzhawir/blog-post-workflow`. Pembuatan repo, push, branch protection, dan tag `v1` belum dilakukan.
+- **Keepalive**: tetap jalan saat `skip_commit=true`, sama seperti upstream; matikan lewat `enable_keepalive=false`.
+- **Format tanggal**: hanya token `dateformat` dengan waktu UTC; named mask dan zona lain tidak didukung.
+- **Feed non-UTF-8**: hanya UTF-8, US-ASCII, dan ISO-8859-1/latin1; charset lain (termasuk windows-1252) membuat feed gagal dengan pesan jelas.
+- **Rilis**: tag `v1` mengambang dan tag `v1.x.y` untuk versi tetap, dibuat manual saat rilis; belum ada workflow rilis otomatis.

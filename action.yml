@@ -1,0 +1,174 @@
+name: 'Blog Post Workflow'
+author: 'Muzhawir Amri'
+description: 'Show your latest blog posts on your GitHub profile or project README'
+
+inputs:
+  gh_token:
+    description: 'GitHub access token with repo scope'
+    required: false
+    default: ${{ github.token }}
+  readme_path:
+    description: 'Comma separated paths of the readme files you want to update'
+    default: './README.md'
+    required: false
+  max_post_count:
+    description: 'Maximum number of posts you want to show on your readme, all feeds combined'
+    default: '5'
+    required: false
+  feed_list:
+    description: 'Comma separated list of RSS/Atom feed URLs'
+    default: ''
+    required: true
+  disable_sort:
+    description: 'Disables the sorting of the list based on publish date'
+    default: 'false'
+    required: false
+  sort_order:
+    description: "Sort order when sorting is enabled: 'asc' (oldest first) or 'desc' (newest first)"
+    default: 'desc'
+    required: false
+  reverse_order:
+    description: 'Reverses the order of posts when disable_sort is true'
+    default: 'false'
+    required: false
+  filter_comments:
+    description: 'Comma separated list of comment filters to enable'
+    default: 'stackoverflow/Comment by $author/,stackexchange/Comment by $author/'
+    required: false
+  tag_post_pre_newline:
+    description: 'Inserts a newline after the opening tag and before the closing tag'
+    default: 'false'
+    required: false
+  template:
+    description: 'Template for the post list, or "default"'
+    default: 'default'
+    required: false
+  date_format:
+    description: 'Format of the $date variable'
+    default: 'UTC:ddd mmm dd yyyy h:MM TT'
+    required: false
+  comment_tag_name:
+    description: 'Override the default comment tag name BLOG-POST-LIST'
+    default: 'BLOG-POST-LIST'
+    required: false
+  user_agent:
+    description: 'User agent used when fetching feeds'
+    default: 'rss-parser'
+    required: false
+  accept_header:
+    description: 'Accept header used when fetching feeds'
+    default: 'application/rss+xml'
+    required: false
+  custom_tags:
+    description: 'Comma separated variableName/tagName/ pairs for custom feed tags'
+    default: ''
+    required: false
+  title_max_length:
+    description: 'Truncate titles to this length'
+    default: ''
+    required: false
+  description_max_length:
+    description: 'Truncate descriptions to this length'
+    default: ''
+    required: false
+  item_exec:
+    description: 'Not supported in the Elixir version; must be empty'
+    default: ''
+    required: false
+  commit_message:
+    description: 'Commit message used when committing the readme'
+    default: 'Updated with the latest blog posts'
+    required: false
+  committer_username:
+    description: 'Username used when committing the readme'
+    default: 'blog-post-bot'
+    required: false
+  committer_email:
+    description: 'Email used when committing the readme'
+    default: 'blog-post-bot@example.com'
+    required: false
+  output_only:
+    description: 'Only write the results output and JSON file; do not update the readme'
+    default: 'false'
+    required: false
+  enable_keepalive:
+    description: 'Create an empty commit when the repository has had no commit for 50 days'
+    default: 'true'
+    required: false
+  retry_count:
+    description: 'Number of retries after a failed feed fetch or parse'
+    default: '0'
+    required: false
+  retry_wait_time:
+    description: 'Seconds to wait between retries'
+    default: '1'
+    required: false
+  feed_names:
+    description: 'Comma separated feed names matching feed_list'
+    default: ''
+    required: false
+  disable_html_encoding:
+    description: 'Disables HTML encoding of feed contents'
+    default: 'false'
+    required: false
+  categories_template:
+    description: 'Template for each category in $categories, or "default"'
+    default: 'default'
+    required: false
+  disable_item_validation:
+    description: 'Disables link checks and title fallback for feed items'
+    default: 'false'
+    required: false
+  filter_dates:
+    description: 'Filter posts by date: daysAgo/N/, currentMonth, or currentYear'
+    default: ''
+    required: false
+  rand_seed:
+    description: 'Seeding string for $randomEmoji'
+    default: ''
+    required: false
+  remove_duplicates:
+    description: 'Remove duplicate posts based on title or description'
+    default: 'false'
+    required: false
+  skip_commit:
+    description: 'Write the readme without committing it'
+    default: 'false'
+    required: false
+  dummy_commit_message:
+    description: 'Commit message used for keepalive commits'
+    default: 'dummy commit to keep the repository active, see https://git.io/Jtm4V'
+    required: false
+
+outputs:
+  results:
+    description: 'JSON stringified array of posts'
+    value: ${{ steps.run.outputs.results }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Erlang and Elixir
+      uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+      with:
+        version-type: strict
+        otp-version: '29.2.1'
+        elixir-version: '1.20.5-otp-29'
+    - name: Build blog_post_workflow
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_ACTION_PATH"
+        export MIX_ENV=prod
+        mix deps.get --only prod
+        mix escript.build
+    - name: Run blog_post_workflow
+      id: run
+      shell: bash
+      env:
+        INPUTS_JSON: ${{ toJSON(inputs) }}
+      run: '"$GITHUB_ACTION_PATH/blog_post_workflow"'
+
+branding:
+  icon: 'activity'
+  color: 'blue'

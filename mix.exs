@@ -18,7 +18,7 @@ defmodule BlogPostWorkflow.MixProject do
   # Run "mix help compile.app" to learn about applications.
   def application do
     [
-      extra_applications: [:logger]
+      extra_applications: [:logger, :crypto, :inets]
     ]
   end
 
@@ -39,12 +39,14 @@ defmodule BlogPostWorkflow.MixProject do
       # Development and test
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
+      {:plug, "~> 1.16", only: :test},
       {:styler, "~> 1.12", only: [:dev, :test], runtime: false}
     ]
   end
 
   defp dialyzer do
     [
+      plt_add_apps: [:inets],
       plt_core_path: "_build/plts",
       plt_local_path: "_build/plts",
       flags: [:unmatched_returns, :extra_return, :missing_return]
