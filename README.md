@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: muzhawir/rss-to-readme@v1.0.0
+      - uses: muzhawir/rss-to-readme@v1.1.0
         with:
           feed_list: "https://example.com/feed.xml,https://dev.to/feed/username"
           feed_names: "Blog,Dev.to"
